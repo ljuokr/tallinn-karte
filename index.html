@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Tallinn · Meine Karte</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root{
+    --lake:#0f5a8e;        /* Ostsee-Blau (Stockholm-Blau) */
+    --lake-dark:#083a5e;
+    --paper:#f7f9fb;
+    --ink:#20242a;
+    --must:#c8472e;        /* Falunrot-Signal, Must-see */
+    --kayak:#0e7c86;       /* Wasser-Petrol */
+    --bar:#b07c10;         /* Bernstein */
+    --mus:#6b5b95;         /* Museums-Violett */
+    --alt:#c2417f;         /* Alternativ-Magenta */
+    --rnd:#4a7c59;         /* Random-Tannengrün */
+    --des:#46628c;         /* Architektur-Stahlblau */
+    --second:#8d6e63;      /* Vintage-Braun */
+    --bot:#7cb342;         /* Blattgrün */
+    --food:#e0731d;        /* Restaurant-Orange */
+    --work:#4e342e;        /* Espresso-Braun, Arbeitscafés */
+    --radius:16px;
+    --shadow:0 6px 24px rgba(8,58,94,.18);
+    --sat:env(safe-area-inset-top,0px);
+    --sab:env(safe-area-inset-bottom,0px);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--ink);background:var(--paper);
+  }
+  #map{position:fixed;inset:0;z-index:1;background:#e2e8ee}
+
+  /* ---------- Header ---------- */
+  header{
+    position:fixed;top:0;left:0;right:0;z-index:20;
+    padding:calc(var(--sat) + 10px) 14px 0;
+    pointer-events:none;
+  }
+  /* Filter chips: umbrechen statt scrollen */
+  .chips{
+    pointer-events:auto;
+    display:flex;flex-wrap:wrap;gap:7px;
+    padding-bottom:4px;
+  }
+  .chip{
+    flex:0 0 auto;display:flex;align-items:center;gap:6px;
+    border:none;border-radius:999px;
+    padding:8px 12px;font-size:.8rem;font-weight:600;
+    background:#fff;color:var(--ink);
+    box-shadow:0 2px 10px rgba(8,58,94,.14);
+    cursor:pointer;transition:transform .12s ease,opacity .15s ease;
+  }
+  .chip:active{transform:scale(.95)}
+  .chip .dot{width:10px;height:10px;border-radius:50%}
+  .chip[data-cat="must"] .dot{background:var(--must)}
+  .chip[data-cat="kayak"] .dot{background:var(--kayak)}
+  .chip[data-cat="bar"] .dot{background:var(--bar)}
+  .chip[data-cat="mus"] .dot{background:var(--mus)}
+  .chip[data-cat="alt"] .dot{background:var(--alt)}
+  .chip[data-cat="rnd"] .dot{background:var(--rnd)}
+  .chip[data-cat="des"] .dot{background:var(--des)}
+  .chip[data-cat="second"] .dot{background:var(--second)}
+  .chip[data-cat="bot"] .dot{background:var(--bot)}
+  .chip[data-cat="food"] .dot{background:var(--food)}
+  .chip[data-cat="work"] .dot{background:var(--work)}
+  .chip[data-cat="all"] .dot{background:conic-gradient(var(--must) 0 9.1%,var(--kayak) 9.1% 18.2%,var(--bar) 18.2% 27.3%,var(--food) 27.3% 36.4%,var(--work) 36.4% 45.5%,var(--mus) 45.5% 54.5%,var(--alt) 54.5% 63.6%,var(--rnd) 63.6% 72.7%,var(--des) 72.7% 81.8%,var(--second) 81.8% 90.9%,var(--bot) 90.9% 100%)}
+  .chip.off{opacity:.45}
+  .chip.off .dot{background:#9aa3ab !important}
+
+  /* ---------- Marker ---------- */
+  .pin{
+    display:flex;align-items:center;justify-content:center;
+    width:38px;height:38px;border-radius:50% 50% 50% 6px;
+    transform:rotate(0deg);
+    font-size:19px;line-height:1;
+    border:2.5px solid #fff;
+    box-shadow:0 3px 10px rgba(8,58,94,.35);
+  }
+  .pin.must{background:var(--must)}
+  .pin.kayak{background:var(--kayak)}
+  .pin.bar{background:var(--bar)}
+  .pin.mus{background:var(--mus)}
+  .pin.alt{background:var(--alt)}
+  .pin.rnd{background:var(--rnd)}
+  .pin.des{background:var(--des)}
+  .pin.second{background:var(--second)}
+  .pin.bot{background:var(--bot)}
+  .pin.food{background:var(--food)}
+  .pin.work{background:var(--work)}
+  .pin.own{background:#546e7a}
+
+  /* ---------- Bottom Sheet ---------- */
+  .sheet{
+    position:fixed;left:0;right:0;bottom:0;z-index:30;
+    background:#fff;border-radius:22px 22px 0 0;
+    box-shadow:0 -8px 32px rgba(8,58,94,.22);
+    padding:10px 20px calc(var(--sab) + 20px);
+    transform:translateY(110%);
+    transition:transform .28s cubic-bezier(.32,.72,.3,1);
+    max-height:55vh;overflow-y:auto;
+  }
+  .sheet.open{transform:translateY(0)}
+  .grabber{width:40px;height:4px;border-radius:2px;background:#d5dade;margin:0 auto 12px}
+  .sheet .tag{
+    display:inline-flex;align-items:center;gap:6px;
+    font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;
+    padding:4px 10px;border-radius:999px;color:#fff;margin-bottom:8px;
+  }
+  .sheet .tag.must{background:var(--must)}
+  .sheet .tag.kayak{background:var(--kayak)}
+  .sheet .tag.bar{background:var(--bar)}
+  .sheet .tag.mus{background:var(--mus)}
+  .sheet .tag.alt{background:var(--alt)}
+  .sheet .tag.rnd{background:var(--rnd)}
+  .sheet .tag.des{background:var(--des)}
+  .sheet .tag.second{background:var(--second)}
+  .sheet .tag.bot{background:var(--bot)}
+  .sheet .tag.food{background:var(--food)}
+  .sheet .tag.work{background:var(--work)}
+  .sheet .tag.own{background:#546e7a}
+  .sheet .tag.boat{background:#00695c}
+  .sheet .sub{font-size:.74rem;font-weight:700;color:var(--ink);margin-bottom:2px}
+  .sheet h2{font-size:1.25rem;font-weight:800;line-height:1.25;margin-bottom:6px}
+  .sheet .note{font-size:.92rem;line-height:1.55;color:#454c53}
+  .sheet .meta{font-size:.8rem;color:#79828a;margin-top:10px}
+  .sheet a.route{
+    display:inline-block;margin-top:14px;
+    background:var(--lake);color:#fff;text-decoration:none;
+    font-size:.88rem;font-weight:700;
+    padding:11px 18px;border-radius:12px;
+  }
+  .sheet a.route:active{background:var(--lake-dark)}
+  .sheet a.web{background:#fff;color:var(--lake);border:1.5px solid var(--lake);margin-left:8px}
+  .sheet a.del{background:#fff;color:#b3261e;border:1.5px solid #b3261e;margin-left:8px;cursor:pointer}
+
+  /* ---------- Eigener Standort ---------- */
+  .me-dot{
+    width:18px;height:18px;border-radius:50%;
+    background:#1a73e8;border:3px solid #fff;
+    box-shadow:0 0 0 2px rgba(26,115,232,.35),0 2px 8px rgba(8,58,94,.3);
+  }
+  .me-rose{position:relative;width:48px;height:48px}
+  .me-rose .me-dot{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+  .me-beam{
+    position:absolute;inset:0;border-radius:50%;display:none;
+    background:conic-gradient(from -26deg, rgba(26,115,232,.4) 0 52deg, transparent 52deg);
+  }
+  .me-pulse{animation:pulse 2s ease-out infinite}
+  @keyframes pulse{
+    0%{box-shadow:0 0 0 2px rgba(26,115,232,.35),0 0 0 0 rgba(26,115,232,.45)}
+    70%{box-shadow:0 0 0 2px rgba(26,115,232,.35),0 0 0 18px rgba(26,115,232,0)}
+    100%{box-shadow:0 0 0 2px rgba(26,115,232,.35),0 0 0 0 rgba(26,115,232,0)}
+  }
+  @media (prefers-reduced-motion:reduce){.me-pulse{animation:none}}
+  .locate-btn{
+    position:fixed;right:14px;bottom:calc(var(--sab) + 24px);z-index:25;
+    width:52px;height:52px;border-radius:50%;border:none;
+    background:#fff;color:var(--lake);font-size:22px;
+    box-shadow:var(--shadow);cursor:pointer;
+    display:flex;align-items:center;justify-content:center;
+    transition:transform .12s ease;
+  }
+  .locate-btn:active{transform:scale(.92)}
+  .locate-btn.active{background:var(--lake);color:#fff}
+
+  /* Leaflet Bedienelemente unter die (bis zu 3 Zeilen) Chips schieben */
+  .leaflet-top{top:calc(var(--sat) + 168px)}
+  .leaflet-control-attribution{font-size:9px}
+
+  /* ---------- Desktop-Anpassung (mobile first, dann hoch) ---------- */
+  @media (min-width:760px){
+    header{left:20px;right:auto;width:380px}
+    .sheet{left:20px;right:auto;width:380px;border-radius:22px;bottom:20px;max-height:50vh}
+    .leaflet-top{top:20px}
+    .leaflet-left{left:auto;right:10px}
+  }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<header>
+  <div class="chips" id="chips">
+    <button class="chip" data-cat="all"><span class="dot"></span>Alle</button>
+    <button class="chip" data-cat="must"><span class="dot"></span>⭐ Must-sees</button>
+    <button class="chip" data-cat="kayak"><span class="dot"></span>🛶 Kajak</button>
+    <button class="chip" data-cat="bar"><span class="dot"></span>🍸 Bars</button>
+    <button class="chip" data-cat="food"><span class="dot"></span>🍽️ Essen</button>
+    <button class="chip" data-cat="work"><span class="dot"></span>☕ Arbeiten</button>
+    <button class="chip" data-cat="mus"><span class="dot"></span>🖼️ Museen</button>
+    <button class="chip" data-cat="alt"><span class="dot"></span>🎨 Alternativ</button>
+    <button class="chip" data-cat="rnd"><span class="dot"></span>🎲 Random</button>
+    <button class="chip" data-cat="des"><span class="dot"></span>📐 Design</button>
+    <button class="chip" data-cat="second"><span class="dot"></span>♻️ Secondhand</button>
+    <button class="chip" data-cat="bot"><span class="dot"></span>🌿 Gärten</button>
+  </div>
+</header>
+
+<button class="locate-btn" id="locateBtn" aria-label="Meinen Standort anzeigen" title="Mein Standort">➤</button>
+
+<div class="sheet" id="sheet">
+  <div class="grabber"></div>
+  <span class="tag" id="sheetTag"></span>
+  <p class="sub" id="sheetSub"></p>
+  <h2 id="sheetTitle"></h2>
+  <p class="note" id="sheetNote"></p>
+  <p class="meta" id="sheetMeta"></p>
+  <a class="route" id="sheetRoute" target="_blank" rel="noopener">Route in Google Maps</a>
+  <a class="route web" id="sheetWeb" target="_blank" rel="noopener">Website</a>
+  <a class="route del" id="sheetDel" role="button">Pin löschen</a>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const CATS = {
+  must:   {label:"Must-see",     emoji:"⭐"},
+  kayak:  {label:"Kajak",        emoji:"🛶"},
+  bar:    {label:"Bar & Kneipe", emoji:"🍸"},
+  food:   {label:"Restaurant & Café", emoji:"🍽️"},
+  work:   {label:"Café zum Arbeiten", emoji:"☕"},
+  mus:    {label:"Museum",       emoji:"🖼️"},
+  alt:    {label:"Alternativ",   emoji:"🎨"},
+  rnd:    {label:"Random Sight", emoji:"🎲"},
+  des:    {label:"Design & Architektur", emoji:"📐"},
+  second: {label:"Secondhand & Brocki", emoji:"♻️"},
+  bot:    {label:"Garten & Botanik", emoji:"🌿"},
+  own:    {label:"Eigener Pin", emoji:"📍"},
+  boat:   {label:"Fähre", emoji:"⛴️"}
+};
+
+const PLACES = [
+{cat:"must", sub:"Einziges erhaltenes gotisches Rathaus Nordeuropas", name:"Raekoja plats & Rathaus", lat:59.43700, lng:24.74530,
+ note:"Das 1404 vollendete Rathaus ist das einzige erhaltene gotische Rathaus Nordeuropas und dominiert mit seinem 64 Meter hohen Turm den Marktplatz, auf dem seit dem Mittelalter gehandelt wird. Auf der Turmspitze dreht sich seit 1530 der Alte Thomas (Vana Toomas), die Wächterfigur und das inoffizielle Wahrzeichen der Stadt. Im Sommer sind Bürgersaal und Turm (115 enge Stufen) für Besucher geöffnet. Rund um den Platz stehen Giebelhäuser mit Cafés, im Advent leuchtet hier einer der ältesten dokumentierten Weihnachtsbäume Europas, erstmals 1441 erwähnt.",
+ meta:"Raekoja plats 1 · Turm Jun-Aug tägl. 11-18 · Turm 4 €", url:"https://raekoda.tallinn.ee/en/"},
+{cat:"must", sub:"Die zwei besten Blicke über die Altstadt", name:"Aussichtsplattformen Kohtuotsa & Patkuli", lat:59.43880, lng:24.74160,
+ note:"Die zwei schönsten Panoramen Tallinns liegen nur fünf Gehminuten auseinander am Rand des Dombergs. Kohtuotsa zeigt das Postkartenbild aus roten Altstadtdächern, Kirchtürmen und moderner Skyline, dazu den bekannten Schriftzug „The Times We Had“ auf der Mauer. Patkuli, auch über eine Treppe vom Schnelli-Park erreichbar, blickt frontal auf Stadtmauer, Oleviste-Kirche und Hafen. Früh morgens oder zum Sonnenuntergang kommen, tagsüber teilen sich beide Terrassen die Kreuzfahrtgruppen.",
+ meta:"Domberg, Kohtu bzw. Rahukohtu · rund um die Uhr · gratis"},
+{cat:"must", sub:"Orthodoxe Kathedrale als Symbol der Zarenmacht", name:"Alexander-Newski-Kathedrale & Domberg", lat:59.43585, lng:24.73950,
+ note:"Die russisch-orthodoxe Kathedrale wurde 1900 bewusst provokant auf dem Domberg errichtet, direkt gegenüber dem Schloss Toompea, als steinernes Symbol der Russifizierungspolitik des Zarenreichs. Fünf Zwiebelkuppeln, Mosaiken und das mächtigste Geläut der Stadt mit elf Glocken, die grösste wiegt 15 Tonnen. Im rosafarbenen Barockschloss gegenüber tagt heute das estnische Parlament (Riigikogu). Der Eintritt ist frei, im Inneren sind Fotos unerwünscht.",
+ meta:"Lossi plats 10, Domberg · tägl. ca. 8-18 · gratis"},
+{cat:"must", sub:"Einst höchster Turm der Welt, 258 Stufen Aufstieg", name:"Oleviste-Kirche", lat:59.44127, lng:24.74740,
+ note:"Die dem norwegischen König Olav geweihte Kirche galt im 16. Jahrhundert mit angeblich 159 Metern als höchstes Gebäude der Welt, der Turm zog immer wieder Blitze an und brannte mehrfach aus. Heute misst er noch 124 Meter, über 258 enge Wendeltreppenstufen erreicht man die Aussichtsgalerie auf rund 60 Metern mit dem wohl besten Rundblick über Altstadt und Bucht. Der Turmaufstieg ist saisonal von April bis Oktober möglich (Stand 2026 geöffnet). Schwindelfreiheit hilft, der Umgang aussen ist schmal und der Wind kräftig.",
+ meta:"Lai 50 · Turm Apr-Okt tägl. ca. 10-18 · 5 €", url:"https://oleviste.ee/"},
+{cat:"must", sub:"Wehrgang auf der mittelalterlichen Stadtmauer", name:"Stadtmauer & Hellemann-Turm", lat:59.43620, lng:24.74980,
+ note:"Von der mittelalterlichen Befestigung stehen noch rund 1,9 Kilometer Mauer und 26 der einst 46 Türme, ein Hauptgrund für den UNESCO-Status der Altstadt. Der beste begehbare Abschnitt ist der Hellemann-Turm mit knapp 200 Metern originalem Wehrgang bis zum Munkadetagune-Turm, mit Blicken über Dächer und in die Gassen. Von aussen am fotogensten ist das Turm-Trio an der Laboratooriumi-Strasse. Entlang der Müürivahe verkaufen Händlerinnen wie seit Jahrzehnten Strickpullover direkt an der Mauer.",
+ meta:"Müürivahe 48 · tägl. 11-18, Winter kürzer · 4 €"},
+{cat:"must", sub:"Barockschloss von Peter dem Grossen", name:"Schloss & Park Kadriorg", lat:59.43860, lng:24.79070,
+ note:"Peter der Grosse liess das Barockschloss ab 1718 vom italienischen Architekten Nicola Michetti für seine Frau Katharina bauen, der estnische Name Kadriorg bedeutet Katharinental. Heute zeigt es als Filiale des Estnischen Kunstmuseums westeuropäische und russische Malerei vom 16. bis 20. Jahrhundert, der prächtige Blumengarten hinter dem Schloss ist gratis zugänglich. Im weitläufigen Park stehen ausserdem der Amtssitz des Präsidenten und das grosse Kunstmuseum KUMU. Mit Tram 1 oder 3 ab Zentrum in zehn Minuten erreichbar.",
+ meta:"Weizenbergi 37 · Museum Di-So, Sommer auch Mo · Park gratis, Museum ca. 8 €", url:"https://kadriorumuuseum.ekm.ee/en/"},
+{cat:"must", sub:"Maritimes Museum im Wasserflugzeughangar", name:"Lennusadam (Seaplane Harbour)", lat:59.45120, lng:24.73860,
+ note:"Die drei Kuppeln des Wasserflugzeughangars von 1917 waren die ersten grossen Stahlbeton-Schalendächer der Welt und sind allein den Besuch wert. Darunter inszeniert das Estnische Meeresmuseum seine Highlights: das komplett begehbare U-Boot Lembit von 1936, eine Nachbildung des Wasserflugzeugs Short 184 unter der Decke, dazu Simulatoren und Aquarien. Am Kai draussen liegt der dampfbetriebene Eisbrecher Suur Tõll von 1914. Sehr familientauglich, zwei bis drei Stunden einplanen und mit einem Spaziergang durch Kalamaja verbinden.",
+ meta:"Vesilennuki 6 · Mai-Sep tägl. 10-19, sonst Di-So 10-18 · 22 €", url:"https://meremuuseum.ee/lennusadam/en/"},
+{cat:"must", sub:"Kreativquartier in alter Eisenbahnfabrik", name:"Telliskivi Loomelinnak", lat:59.43950, lng:24.72890,
+ note:"Auf dem Gelände einer ehemaligen Eisenbahnfabrik ist seit 2009 das grösste Kreativquartier des Baltikums gewachsen: rund 250 Firmen, Ateliers, Designläden, Restaurants und Bars zwischen Street-Art-Fassaden und rostigem Industriecharme. Ankermieter ist Fotografiska Tallinn, der Ableger des Stockholmer Fotografiemuseums mit Rooftop-Restaurant. Samstags gibt es einen Flohmarkt, abends Konzerte und volle Terrassen. Liegt direkt neben dem Balti Jaama Turg, zusammen ergibt das einen halben Tag im Viertel.",
+ meta:"Telliskivi 60a · Läden tägl. ca. 10-19, Lokale länger · Gelände gratis", url:"https://telliskivi.cc/en/"},
+{cat:"must", sub:"Markthalle mit Street Food und Sowjet-Trödel", name:"Balti Jaama Turg", lat:59.44040, lng:24.73230,
+ note:"Die 2017 komplett neu gebaute Markthalle hinter dem Bahnhof ist Tallinns bester Ort zum Essen und Stöbern: rund 300 Händler auf drei Etagen, im Untergeschoss Fleisch, Fisch und Milchprodukte, im Erdgeschoss Street Food von estnisch bis vietnamesisch, oben Antiquitäten und Sowjet-Trödel von Samowaren bis Gasmasken. Draussen unter den Vordächern verkaufen Bauern ihr Gemüse wie schon zu Sowjetzeiten. Mittags am lebendigsten, idealer Start für die Kalamaja-Runde.",
+ meta:"Kopli 1, am Bahnhof · Mo-Sa 9-19, So 9-17 · gratis", url:"https://astri.ee/bjt/"},
+{cat:"must", sub:"Holzhausviertel der alten Fischer und Fabrikarbeiter", name:"Kalamaja", lat:59.44560, lng:24.73310,
+ note:"Das ehemalige Fischer- und Arbeiterviertel zwischen Altstadt und Meer ist das grösste zusammenhängende Holzhausquartier der Stadt, geprägt von den sogenannten Tallinner Häusern: zweistöckige Holzbauten mit steinernem Treppenhaus in der Mitte, um 1900 für Fabrikarbeiter errichtet. Heute wechseln sich pastellfarben renovierte Fassaden mit charmant verwitterten ab, dazwischen Cafés, Secondhand-Läden und der Kalamaja-Park auf einem ehemaligen Friedhof. Am schönsten schlendert es sich durch die Strassen Valgevase und Vabriku. Der Name bedeutet wörtlich Fischhaus.",
+ meta:"zwischen Balti Jaam und Lennusadam · rund um die Uhr · gratis"},
+{cat:"rnd", sub:"Sowjetische Konzertruine mit begehbarem Dach", name:"Linnahall", lat:59.44450, lng:24.75080,
+ note:"Der brutalistische Betonkoloss am Hafen entstand 1980 als Lenin-Palast für Kultur und Sport zur Segelregatta der Moskauer Olympiade, entworfen von Raine Karp. Seit 2010 ist der Innenraum mit seiner Halle für 4200 Zuschauer geschlossen und verfällt, die Zukunft bleibt umstritten: Die Stadt liebäugelt mit Abriss, der Denkmalschutz hält dagegen (Stand 2026). Die monumentalen Freitreppen und die Dachpromenade sind weiterhin frei begehbar und ein beliebter Sonnenuntergangsspot mit Blick auf die Fähren. Graffiti, bröckelnder Beton und Meerwind ergeben perfekte Sowjet-Melancholie.",
+ meta:"Mere pst 20, am Hafen · Dach frei zugänglich, Innenraum geschlossen · gratis"},
+{cat:"rnd", sub:"Geheime Abhörzentrale im 23. Stock", name:"KGB-Museum im Hotel Viru", lat:59.43610, lng:24.75510,
+ note:"Das Hotel Viru war ab 1972 das Intourist-Hotel für westliche Gäste, offiziell hatte es 22 Stockwerke, tatsächlich 23: Ganz oben sass eine KGB-Funk- und Abhörzentrale, rund 60 Zimmer waren verwanzt, selbst Aschenbecher und Brotteller trugen Mikrofone. 1991 verschwanden die Agenten über Nacht und liessen Technik und Unterlagen zurück, die heute im Originalzustand gezeigt werden. Der Besuch ist nur mit Führung möglich und endet mit grandiosem Blick über die Altstadt. Einige Tage vorher online buchen, die englischen Touren sind schnell ausgebucht.",
+ meta:"Viru väljak 4, 23. Stock · Führungen tägl., saisonal Mo zu · nur mit Voranmeldung", url:"https://viru.ee/en/KgbBooking"},
+{cat:"rnd", sub:"Tunnelsystem aus der Schwedenzeit unter Toompea", name:"Bastionsgänge unter Kiek in de Kök", lat:59.43483, lng:24.74224,
+ note:"Unter den Erdbastionen des Dombergs verläuft ein Tunnelsystem aus dem 17. Jahrhundert, von den Schweden gegen Belagerungen angelegt und mit bewegtem Nachleben: Luftschutzkeller im Zweiten Weltkrieg, sowjetisches Notlager, in den 1980ern Treffpunkt der Punkszene, zuletzt Quartier von Obdachlosen. Der Rundgang führt bei konstant 10 bis 12 Grad durch die Gänge bis zu einer Sammlung mittelalterlicher Steinmetzarbeiten, Jacke mitnehmen. Zugang über das Festungsmuseum im Kanonenturm Kiek in de Kök, dessen Name „Guck in die Küche“ daher rührt, dass die Wachen einst in die Küchen der Unterstadt spähen konnten.",
+ meta:"Komandandi tee 2 · Di-So 11-18, Sommer tägl. · Kombiticket 16 €, nur Gänge günstiger", url:"https://linnamuuseum.ee/en/kiek-in-de-kok/"},
+{cat:"rnd", sub:"Geburtsort der dänischen Flagge", name:"Taani Kuninga aed (Garten des Dänischen Königs)", lat:59.43560, lng:24.74260,
+ note:"In diesem stillen Garten an der Stadtmauer soll am 15. Juni 1219 während der Schlacht von Lyndanise der Danebrog vom Himmel gefallen sein und König Waldemar II. den Sieg gebracht haben, weshalb Dänemark den Ort als Geburtsstätte seiner Flagge verehrt. Heute stehen hier drei gesichtslose Bronzemönche, die abends unheimlich beleuchtet werden und an die Klostergeschichte des Ortes erinnern. Schöner Zwischenstopp auf dem Weg zwischen Unterstadt und Domberg mit Blick auf Mauertürme und Nikolaikirche. Jeden 15. Juni wird hier der Tag des Danebrog gefeiert.",
+ meta:"Lühike jalg / beim Kiek in de Kök · rund um die Uhr · gratis"},
+{cat:"rnd", sub:"Abgeräumte Lenin- und Stalin-Statuen im Park", name:"Sowjet-Statuenfriedhof Maarjamäe", lat:59.44980, lng:24.79860,
+ note:"Hinter dem Schloss Maarjamäe hat das Estnische Historische Museum 21 ausrangierte Sowjet-Denkmäler zu einer Freiluftausstellung arrangiert: mehrere Lenins, ein bronzener Stalin und diverse Revolutionshelden, die nach 1991 von ihren Sockeln geholt wurden. Jahrelang lagen die Kolosse achtlos im Gebüsch, seit der Neugestaltung erklären Tafeln ihre Herkunft, ein bewusst nüchternes Denkmal-Lapidarium. Der Aussenbereich ist frei zugänglich und lässt sich direkt mit dem Maarjamäe-Memorial nebenan verbinden. Ein absurderes Fotomotiv mit Lenin findet man in der EU kaum.",
+ meta:"Pirita tee 56, hinter Schloss Maarjamäe · Aussenbereich frei zugänglich · gratis", url:"https://ajaloomuuseum.ee/plan-a-visit/exhibitions/soviet-monuments-outdoor"},
+{cat:"rnd", sub:"Verfallendes sowjetisches Obelisk-Ensemble", name:"Maarjamäe-Memorial", lat:59.44830, lng:24.79240,
+ note:"Der 35 Meter hohe Obelisk von 1960 erinnerte ursprünglich an die 1918 beim Eismarsch der Baltischen Flotte gefallenen russischen Matrosen, in den 1970ern wuchs die Anlage zu einem monumentalen Ensemble aus Betonrampen, Feuerschalen und Aufmarschflächen für sowjetische Zeremonien. Seit der Unabhängigkeit verfällt der Komplex und wirkt gerade dadurch eindrücklich, die Stadt liess zuletzt die Standsicherheit des Obelisken prüfen. Direkt daneben liegen ein deutscher Soldatenfriedhof und das 2018 eröffnete estnische Memorial für die Opfer des Kommunismus mit tausenden Namenstafeln, eine bewusst irritierende Nachbarschaft der Erinnerungskulturen.",
+ meta:"Pirita tee, an der Küstenpromenade · frei zugänglich · gratis, auf herabfallende Teile achten"},
+{cat:"rnd", sub:"Mittelaltergasse mit offenen Handwerksateliers", name:"Katariina käik (Katharinengang)", lat:59.43682, lng:24.74861,
+ note:"Der schmale Durchgang zwischen Vene und Müürivahe schmiegt sich an die Ruine der Katharinenkirche des einstigen Dominikanerklosters, an der Wand hängen mittelalterliche Grabplatten aus der Kirche. In den Gewölben arbeitet die Katharinengilde, ein Zusammenschluss von Kunsthandwerkerinnen, in deren offenen Werkstätten Keramik, Glas, Hüte und Textilien entstehen, oft kann man beim Arbeiten zuschauen. Abends stimmungsvoll beleuchtet und deutlich ruhiger als die Hauptgassen. Einer der fotogensten Winkel der Altstadt, früh morgens hat man ihn für sich allein.",
+ meta:"zwischen Vene 12 und Müürivahe · Gasse immer offen, Werkstätten ca. 10-18 · gratis"},
+{cat:"rnd", sub:"Vermauerte Kellerfenster des KGB-Hauptquartiers", name:"KGB-Hauptquartier Pikk 59", lat:59.44010, lng:24.74720,
+ note:"Im unscheinbaren Jugendstilhaus an der Pikk 59 residierte von 1940 bis 1991 die sowjetische Geheimpolizei, im Keller wurden Verhaftete verhört und gefoltert. Die Kellerfenster zur Strasse wurden vermauert, damit keine Schreie nach aussen drangen, die zugemauerten Öffnungen und Gedenktafeln sind bis heute sichtbar. Ein bitterer Sowjetwitz nannte es das höchste Gebäude Tallinns, weil man schon aus dem Keller Sibirien sehen konnte. Die originalen Zellen sind heute als Museum KGB-Gefängniszellen des Vabamu zugänglich, Eingang um die Ecke an der Pagari 1.",
+ meta:"Pikk 59, Eingang Pagari 1 · Mai-Sep tägl. 10-18, sonst Mi-So 11-18 · 10 €", url:"https://vabamu.ee/"},
+{cat:"food", sub:"Zwei Sterne am Werftbecken", price:"$$", name:"180° by Matthias Diether", lat:59.45226, lng:24.72828,
+ note:"Das einzige Zwei-Sterne-Restaurant des Baltikums, im Guide Michelin Estland 2026 erneut bestätigt. Der Berliner Koch Matthias Diether bespielt im ehemaligen U-Boot-Werftquartier Noblessner eine offene Showküche, um die sich der Tresen zieht. Die Counterplätze in der ersten Reihe sind die besten des Hauses. Wochen bis Monate im Voraus reservieren.", meta:"Staapli 4 (Noblessner) · nur abends · Degustationsmenü, früh reservieren", url:"https://www.180degrees.ee"},
+{cat:"food", sub:"Sternemenü mit Blick auf die Stadt", price:"$$", name:"NOA Chef's Hall", lat:59.49493, lng:24.82650,
+ note:"Separater Fine-Dining-Saal des NOA direkt am Wasser, ein Michelin-Stern, 2026 bestätigt. Vom Tisch schweift der Blick über die Bucht auf die Silhouette der Altstadt, besonders eindrücklich zum Sonnenuntergang. Serviert wird ein einziges Überraschungsmenü aus der Küche von Tõnis Siigur. Günstigere Variante: das Haupt-NOA nebenan trägt selbst einen Bib Gourmand.", meta:"Ranna tee 3 (Richtung Viimsi) · nur abends · reservieren", url:"https://noaresto.ee"},
+{cat:"food", sub:"Bib Gourmand in der Eisengiesserei", price:"$", name:"Lore Bistroo", lat:59.45244, lng:24.73073,
+ note:"Lässiges Bistro in der alten Giessereihalle der U-Boot-Werft, Bib Gourmand auch 2026. Saisonale Teller zum Teilen, viel Gemüse und Fisch, dazu Naturweine in Industrieloft-Atmosphäre. Im Sommer sitzt man auf der Terrasse direkt am Hafenbecken. Das Wochenend-Frühstück ist beliebt, dann besser reservieren.", meta:"Peetri 12 (Noblessner) · täglich mittags bis abends", url:"https://lorebistroo.ee"},
+{cat:"food", sub:"Comfort Food im 300-jährigen Holzhaus", price:"$", name:"Mantel ja Korsten", lat:59.43591, lng:24.78187,
+ note:"Bib-Gourmand-Bistro in einem rund 300 Jahre alten Holzhaus am Rand des Kadriorg-Parks. Namensgeber ist der grün gekachelte Mantelofen mitten im Raum, dazu kühne Tapeten und Wohnzimmergefühl. Die Küche kombiniert internationale Comfort-Klassiker mit estnischen Zutaten. Ideal nach einem Nachmittag im KUMU, montags geschlossen.", meta:"Poska 19a (Kadriorg) · Di-Fr ab 17, Sa/So ab 15 Uhr · Mo zu", url:"https://mantel-korsten.ee"},
+{cat:"food", sub:"Naturwein-Bistro im gelben Haus", price:"$", name:"Vesta", lat:59.45412, lng:24.70720,
+ note:"Neuzugang im Guide Michelin 2026, direkt mit Bib Gourmand ausgezeichnet. Kleines Lokal im auffällig gelben Holzhaus am Rand von Kalamaja, kurze saisonale Karte und eine Weinliste voller Naturweine. Warm, persönlich und preislich fair, dafür nur vier Abende pro Woche geöffnet. Unbedingt reservieren, das Lokal ist winzig.", meta:"Tööstuse 88 · Mi-Sa ab 17 Uhr", url:"https://vestavesta.ee"},
+{cat:"food", sub:"Zero Waste überm Fotomuseum", price:"$", name:"Fotografiska Restaurant", lat:59.43835, lng:24.72886,
+ note:"Restaurant im Obergeschoss des Fotomuseums Telliskivi, 2026 mit Bib Gourmand und Grünem Stern doppelt ausgezeichnet. Konsequente Zero-Waste-Küche: ganze Zutaten werden verwertet, Reste fermentiert, das Gemüse kommt von Bio-Höfen. Dazu Blick über die Dächer bis zur Altstadt. Fürs Restaurant braucht es kein Museumsticket.", meta:"Telliskivi 60a-8 · mittags bis spät", url:"https://www.fotografiska.com/tallinn"},
+{cat:"food", sub:"Sowjetmoderne mit Bib Gourmand", price:"$", name:"Tuljak", lat:59.44845, lng:24.80653,
+ note:"Sowjetmodernistischer Pavillon aus den 1960er-Jahren an der Küstenstrasse nach Pirita, aufwendig restauriert und mit Bib Gourmand 2026 bestätigt. Retro-Design trifft auf Küche mit baltischem Herz und mediterranen wie asiatischen Einflüssen, vom Lamm-Dumpling bis zur Meeresfrüchte-Tostada. Von der Terrasse blickt man über die Bucht auf die Stadt. Gut kombinierbar mit dem Sängerfestplatz nebenan oder einer Velotour nach Pirita.", meta:"Pirita tee 26e · täglich mittags bis abends", url:"https://tuljak.ee"},
+{cat:"food", sub:"Moderne slawische Küche", price:"$", name:"Moon", lat:59.43983, lng:24.73152,
+ note:"Seit über einem Jahrzehnt eine der beliebtesten Adressen der Stadt, im Sommer 2025 vom alten Kalamaja-Standort ins Telliskivi-Quartier gezogen. Moderne slawische Küche mit nordischer Klarheit: Pelmeni, Borschtsch und viel Ostseefisch, im Guide Michelin gelistet. Die Atmosphäre ist familiär, die Preise bleiben für das Niveau erstaunlich fair. Sonntags gelten kürzere Öffnungszeiten.", meta:"Telliskivi 60/4 · täglich ab 12, So ab 13 Uhr", url:"https://restoranmoon.ee"},
+{cat:"food", sub:"Estnische Klassiker, ehrliche Preise", price:"$", name:"Rataskaevu 16", lat:59.43687, lng:24.74252,
+ note:"Das wohl meistgeliebte Restaurant der Altstadt, benannt nach der eigenen Adresse. Estnische Klassiker wie geschmortes Elchfilet zu ehrlichen Preisen, dazu warmes hausgebackenes Brot und auffallend herzlicher Service. Ohne Reservierung chancenlos, oft Wochen im Voraus ausgebucht. Plan B: die Schwester Väike Rataskaevu ein paar Häuser weiter.", meta:"Rataskaevu 16 (Altstadt) · täglich mittags bis abends · früh reservieren", url:"https://www.rataskaevu16.ee"},
+{cat:"food", sub:"Grossmutterküche in der Kellerstube", price:"$", name:"Vanaema Juures", lat:59.43715, lng:24.74279,
+ note:"Der Name bedeutet „bei Grossmutter“, und genau so fühlt es sich an. Kellerstube voller Antiquitäten, Familienfotos und alter Musik, seit den frühen 1990ern eine Konstante der Altstadt. Auf den Tisch kommen Elchbraten, Wildschwein und andere estnische Sonntagsgerichte. Eine der letzten echten Zeitkapseln der Stadt, abends besser reservieren.", meta:"Rataskaevu 10 (Altstadt) · täglich bis 22 Uhr"},
+{cat:"food", sub:"Elchsuppe für 3 Euro im Rathaus", price:"$", name:"III Draakon", lat:59.43720, lng:24.74560,
+ note:"Mittelalterschänke in den Gewölben des Rathauses von 1404, nur Kerzenlicht und Personal, das konsequent in seiner Rolle bleibt. Elchsuppe aus der Tonschale für rund 3 Euro, dazu Pasteten und Wildwürste, gegessen wird ohne Besteck. Touristisch, aber mit Augenzwinkern und spottbillig für die Lage direkt am Rathausplatz. Die Salzgurken fischt man selber aus dem Fass.", meta:"Raekoja plats 1 · täglich ab 11 Uhr", url:"https://www.kolmasdraakon.ee"},
+{cat:"food", sub:"Streetfood-Etage im Bahnhofsmarkt", price:"$", name:"Streetfood im Balti Jaama Turg", lat:59.44100, lng:24.73460,
+ note:"Renovierte Markthalle hinter dem Bahnhof mit ganzer Streetfood-Etage: Burger bei Friikabaar, Bowls bei Kauss, dazu Kebab, asiatische und vegane Küchen. Daneben Fisch-, Fleisch- und Gemüsestände, im Obergeschoss Vintage und Antiquitäten. Der günstigste Ort der Stadt, um sich einmal quer durch Estland zu essen. Sonntags schliesst der Markt früher.", meta:"Kopli 1 · täglich ca. 10-19, So bis 17 Uhr", url:"https://astri.ee/bjt/"},
+{cat:"work", sub:"Zimtschnecken plus Fensterarbeitsplatz", name:"RØST Bakery", lat:59.43909, lng:24.75823,
+ note:"Bäckerei-Café im historischen Nisuveski-Speicher des Rotermann-Quartiers, berühmt für die wohl besten Zimt- und Kardamomschnecken der Stadt. Der Kaffee stammt von Röstern wie La Cabra und Drop Coffee. Gearbeitet wird am langen Fenstertisch mit Hockern, Steckdosen und gutem WLAN, Laptops sind nur dort erlaubt (8 Plätze). Früh kommen, mittags ist alles voll.", meta:"Rotermanni 14 · Mo-Fr 8.30-18, Sa 9.30-17 Uhr", url:"https://rost.ee"},
+{cat:"work", sub:"Specialty Coffee am Telliskivi-Eingang", name:"Fika", lat:59.43957, lng:24.72858,
+ note:"Kompaktes Specialty-Café am Rand der Telliskivi Creative City mit eigener Bohnenmarke und morgens frisch gebackenem Gebäck. Solides WLAN und genug Tische, an Vormittagen unter der Woche angenehm ruhig zum Arbeiten. Espresso Tonic und Matcha für die Abwechslung, warme Sandwiches gegen den Mittagshunger. Schliesst bereits um 17 Uhr.", meta:"Telliskivi 60a/1 · Mo-Fr 8-17, Sa/So 10-17 Uhr", url:"https://fika.ee"},
+{cat:"work", sub:"Glutenfrei arbeiten in Telliskivi", name:"Kivi Paber Käärid", lat:59.43861, lng:24.72814,
+ note:"Heisst „Stein Papier Schere“ und ist Café, Bistro und Konzertbühne in einem. Tagsüber sitzt man zwischen Kunst und Vintage-Mobiliar entspannt am Laptop, abends übernehmen Konzerte und Partys. Die Küche ist zu 100 Prozent glutenfrei, die einzige ihrer Art im Baltikum. Fürs konzentrierte Arbeiten die Nachmittage unter der Woche wählen.", meta:"Telliskivi 60a/7 · täglich ab 12 Uhr", url:"https://kivipaber.ee"},
+{cat:"work", sub:"Rösterei-Ruhe in Kadriorg", name:"Gourmet Coffee", lat:59.43789, lng:24.78305,
+ note:"Single-Estate-Rösterei in Kadriorg, für viele Einheimische schlicht der beste Kaffee Estlands. Deutlich ruhiger als die Telliskivi-Szene, mit Tischen zum Sitzenbleiben und langen Öffnungszeiten bis in den Abend. Bohnen und Brühzubehör gibt es auch für zuhause. Perfekt kombiniert mit KUMU oder einem Spaziergang durch den Schlosspark.", meta:"Koidula 13a (Kadriorg) · täglich morgens bis abends", url:"https://gourmetcoffee.ee"},
+{cat:"work", sub:"Kult-Bäckerei im Fabrikareal", name:"Karjase Sai", lat:59.45621, lng:24.67540,
+ note:"Estlands Kult-Sauerteigbäckerei, inzwischen im Backsteinareal der Põhjala-Fabrik in Kopli zuhause. Croissants, Kardamomschnecken und wöchentlich wechselnde Brote, die regelmässig zu den besten des Landes gezählt werden. Zum Arbeiten taugen die Vormittage, mit viel Platz im Fabrikloft und Kreativstudios drumherum. Achtung, nur bis 15 Uhr geöffnet und montags zu.", meta:"Marati 5 (Põhjala tehas) · Di-So 9-15 Uhr", url:"https://karjasesai.ee"},
+{cat:"work", sub:"Rösterei-Flagship mit Arbeitsetage", name:"Paper Mill Coffee", lat:59.42617, lng:24.77777,
+ note:"Flagship-Rösterei im ehemaligen Feuerwehrhaus der Zellulosefabrik, etwas abseits beim Zentralmarkt. Unten Theke und Fensterbar, oben grosse Tische, Ruhe und gutes WLAN, vielleicht der beste Laptop-Ort der Stadt. Geröstet wird im selben Haus, entsprechend duftet der ganze Raum. Wer es ruhiger mag als Telliskivi, arbeitet am besten hier.", meta:"Masina 20 · wochentags tagsüber", url:"https://papermill.coffee"},
+{cat:"work", sub:"Arbeiten zwischen Bücherregalen", name:"Literaat", lat:59.43954, lng:24.73299,
+ note:"Café-Restaurant mitten in der grossen Rahva-Raamat-Buchhandlung in Telliskivi. Lange Tische zwischen Bücherregalen, Steckdosen und WLAN, drumherum tippt halb Telliskivi am Laptop, sehr passend für die Hauptstadt der e-Residency. Durchgehend Küche von Frühstück bis Abendessen. Wer eine Pause braucht, stöbert einfach eine Runde durch die Regale.", meta:"Telliskivi 60/2 · täglich bis abends", url:"https://literaat.ee"},
+{cat:"bar", sub:"Taproom der Kultbrauerei", name:"Põhjala Tap Room", lat:59.45021, lng:24.72716,
+ note:"Taproom von Estlands bekanntester Craft-Brauerei in der alten Werfthalle von Noblessner. Rund zwei Dutzend Zapfhähne von frischen IPAs bis zu fassgereiften Imperial Porters, dazu Texas-BBQ aus dem hauseigenen Smoker. Brauereiführungen lassen sich dazubuchen, sonntags gibt es Brunch. Montags geschlossen.", meta:"Peetri 5 (Noblessner) · Di-Sa ab 12, So 10-17 Uhr · Mo zu", url:"https://www.pohjalabeer.com/visit/pohjala-tap-room"},
+{cat:"bar", sub:"Estlands erste Craft-Beer-Bar", name:"Pudel Baar", lat:59.44056, lng:24.73191,
+ note:"2013 eröffnet und damit die erste Craft-Beer-Bar Estlands, untergebracht in einer ehemaligen Fabrikhalle am Rand von Telliskivi. Die Tap-Liste wechselt wöchentlich, als einzige Bar des Baltikums zapft sie traditionelles englisches Cask Ale. Drinnen Industrie-Chic, draussen eine der besten Terrassen fürs Leutegucken. Quiz-Abende und DJ-Sets inklusive.", meta:"Telliskivi 60a · täglich ab Nachmittag", url:"https://pudel.ee"},
+{cat:"bar", sub:"Sowjetkneipe unter Denkmalschutz", name:"Valli Baar", lat:59.43489, lng:24.74559,
+ note:"Seit Sowjetzeiten praktisch unveränderte Kneipe, deren Interieur unter Denkmalschutz steht. Bestellt wird der Hausshot Millimallikas, eine berüchtigte Mischung aus Sambuca, Tequila und Tabasco, die brennt, wie es der Name (Qualle) verspricht. Bier und Snacks zu Preisen wie aus einer anderen Zeit, das Publikum herrlich gemischt. Ein Stück Tallinn, das es so kein zweites Mal gibt.", meta:"Müürivahe 14 (Altstadt) · täglich bis spät"},
+{cat:"bar", sub:"Speakeasy hinter der grünen Tür", name:"Whisper Sister", lat:59.43466, lng:24.74716,
+ note:"Speakeasy im Keller unter einem Coworking-Space, benannt nach den Frauen, die zur Prohibitionszeit Flüsterkneipen führten. Die grüne Tür an der Pärnu maantee öffnet erst, wenn man klingelt oder die Nummer an der Tür anruft. Drinnen einige der besten Cocktails des Baltikums, gelistet in der 50 Best Discovery. Sonntag und Montag geschlossen.", meta:"Pärnu mnt 12 · Di-Sa ab 18 Uhr · vorab anrufen", url:"https://whispersister.ee"},
+{cat:"bar", sub:"Legendärer Alternativ-Keller", name:"Levist Väljas", lat:59.43981, lng:24.74781,
+ note:"Der legendäre Alternativ-Keller der Altstadt, der Name bedeutet sinngemäss „kein Empfang“. Durchgesessene Sofas, billiges Bier und ein Publikum von Punks bis Erasmus-Studierenden, seit Jahrzehnten unverwüstlich. Hierhin verlagert sich die Nacht, wenn andere Bars schliessen, am Wochenende bis 6 Uhr früh. Keine Schickeria und keine Ansprüche, genau das ist der Reiz.", meta:"Olevimägi 12 (Altstadt) · täglich ab 17 Uhr, Fr/Sa bis 6 Uhr"},
+{cat:"bar", sub:"Versteckte Bierbar im Hinterhof", name:"Koht", lat:59.43821, lng:24.74401,
+ note:"Versteckt hinter einem Torbogen an der Lai, vorne Bottleshop mit über 700 Bieren aus aller Welt, hinten schrullige Bar mit 15 Zapfhähnen unter bunten Wandmalereien. Zusammengewürfelte Möbel und Wirte mit Meinung, mehr Wohnzimmer als Lokal. Hier laufen estnische Craft-Biere, die man sonst nirgends am Hahn findet. Öffnet gegen 17 Uhr, das Ende ist offen.", meta:"Lai 8 (Altstadt) · täglich ab ca. 17 Uhr"},
+{cat:"bar", sub:"Gin-Destillerie mit Bar", name:"Junimperium", lat:59.43888, lng:24.72565,
+ note:"Estlands erste offen besuchbare Gin-Destillerie, gleich gegenüber der Telliskivi Creative City. An der Bar gibt es Cocktails und Gin Tonics aus den vielfach prämierten eigenen Bränden, dazu buchbare Tastings und Führungen durch die Produktion. Wer Gin mag, findet in der Stadt keinen besseren Ort. Sonntag und Montag geschlossen.", meta:"Telliskivi 51b · Di-Sa ab 16 Uhr", url:"https://junimperium.ee"},
+{cat:"bar", sub:"Kalamajas Wohnzimmer-Bar", name:"Tops", lat:59.44567, lng:24.73896,
+ note:"Unaufgeregte Eckbar mitten in Kalamaja und seit Jahren das Wohnzimmer des Viertels. Retro-Mobiliar, günstige Getränke und ein Programm von DJ-Sets bis Filmabenden, das Publikum ist fast ausschliesslich lokal. Perfekt als Abschluss eines Spaziergangs durch die Holzhausquartiere. Sonntag und Montag bleibt zu.", meta:"Soo 15 (Kalamaja) · Di-Sa ab 16 Uhr"},
+{cat:"mus", sub:"Estnische Kunst im Kalksteinhang", name:"Kumu", lat:59.43634, lng:24.79583,
+   note:"Estlands grösstes Kunstmuseum, 2006 nach Plänen des Finnen Pekka Vapaavuori in den Kalksteinhang von Lasnamäe gebaut. Gezeigt wird estnische Kunst vom 18. Jahrhundert bis heute, inklusive Sowjetära und Gegenwartskunst im Obergeschoss. 2008 wurde das Haus als Europäisches Museum des Jahres ausgezeichnet. Liegt am oberen Ende des Kadriorg-Parks und lässt sich gut mit dem Schloss kombinieren.", meta:"Kadriorg · Di bis So · Kombiticket mit Kadriorg-Museum", url:"https://kumu.ekm.ee"},
+  {cat:"mus", sub:"Notkes Totentanz mit Turmlift", name:"Niguliste-Museum", lat:59.43592, lng:24.74277,
+   note:"Die gotische Nikolaikirche aus dem 13. Jahrhundert dient heute als Museum für Sakralkunst. Hauptattraktion ist das einzige erhaltene Fragment von Bernt Notkes Totentanz aus dem späten 15. Jahrhundert, dazu Altäre und die Silberkammer. Seit 2023 fährt ein Glaslift in den Turm zur klimatisierten, rollstuhlgängigen Aussichtsplattform mit 360-Grad-Blick über die Altstadt. Ganzjährig eine der besten Aussichten Tallinns.", meta:"Altstadt, Niguliste 3 · Di bis So 10 bis 18 · Turm im Ticket", url:"https://nigulistemuuseum.ekm.ee"},
+  {cat:"mus", sub:"Okkupationen und Freiheit", name:"Vabamu", lat:59.43260, lng:24.73942,
+   note:"Museum zu den sowjetischen und deutschen Okkupationen Estlands und zum Weg zurück in die Freiheit, gestiftet von der Exil-Estin Olga Kistler-Ritso. Die Dauerausstellung „Freiheit ohne Grenzen“ erzählt über persönliche Geschichten von Deportation, Exil und Widerstand. Ein E-Guide führt auch auf Deutsch durch das Haus. Als Aussenstelle gehören die KGB-Gefängniszellen an der Pagari-Strasse dazu.", meta:"Toompea 8 · Mai bis Sep täglich, sonst Mi bis So · E-Guide inklusive", url:"https://vabamu.ee"},
+  {cat:"mus", sub:"Fotokunst bis spätabends", name:"Fotografiska Tallinn", lat:59.43835, lng:24.72846,
+   note:"Ableger des Stockholmer Fotografie-Hauses in einer alten Fabrik am Rand der Kreativstadt Telliskivi, eröffnet 2019. Mehrere parallel laufende Wechselausstellungen internationaler Fotokunst, 2026 unter anderem eine neue Plattform für junge baltische und finnische Talente. Kein klassisches Museum, sondern bis in den Abend offen, mit Shop, Café und vielgelobtem Zero-Waste-Restaurant auf dem Dach. Ideal als Abendprogramm nach dem Telliskivi-Bummel.", meta:"Telliskivi 60a/8 · täglich bis spätabends · Dachrestaurant reservieren", url:"https://tallinn.fotografiska.com"},
+  {cat:"mus", sub:"Gegenwartskunst in der U-Boot-Werft", name:"Kai Kunstzentrum", lat:59.45236, lng:24.73066,
+   note:"Gegenwartskunstzentrum in einer hundertjährigen Halle der einstigen U-Boot-Werft Noblessner, eröffnet 2019. Wechselnde Ausstellungen estnischer und internationaler Kunstschaffender, dazu Kinoabende und im September 2026 die Fotobiennale Foto Tallinn. Rundherum Hafenpromenade, Restaurants und Saunahäuschen direkt am Wasser. Lässt sich gut mit PROTO im Nachbargebäude verbinden.", meta:"Noblessner, Peetri 12 · Mi bis So nachmittags · kleiner Eintritt", url:"https://www.kai.center"},
+  {cat:"mus", sub:"Erfindungsfabrik mit Virtual Reality", name:"PROTO Erfindungsfabrik", lat:59.45146, lng:24.73055,
+   note:"Erlebniszentrum in der alten Giesserei der Noblessner-Werft, das historische Erfindungen im Jules-Verne-Stil mit Virtual Reality erlebbar macht. Man fliegt mit Flugpionieren, steuert U-Boote und experimentiert an Dutzenden Stationen zwischen rohen Fabrikwänden. Offiziell für Familien gedacht, funktioniert aber auch für erwachsene Technikfans erstaunlich gut. Tickets mit Zeitfenster online buchbar.", meta:"Noblessner, Peetri 10 · Di bis So 10 bis 19, Sommer länger · ca. 2 Stunden", url:"https://www.prototehas.ee"},
+  {cat:"mus", sub:"Dorf-Estland im Küstenwald", name:"Estnisches Freilichtmuseum", lat:59.43600, lng:24.63534,
+   note:"Rund 80 historische Bauten aus ganz Estland auf gut 70 Hektar Küstenwald, von Fischerkaten über Windmühlen bis zur Dorfschule, gegründet 1957. In der Kolu-Taverne gibt es estnische Hausmannskost, im Sommer zeigen Handwerkerinnen und Tiere das alte Dorfleben. Auch im Winter offen, dann mit stiller Schneelandschaft direkt am Meer. Ab Balti Jaam mit Bus 21 in gut 20 Minuten erreichbar.", meta:"Rocca al Mare · täglich, Häuser v. a. Mai bis Sep · halber Tag", url:"https://evm.ee"},
+  {cat:"mus", sub:"Seefahrt im Kanonenturm", name:"Dicke Margarethe (Seefahrtsmuseum)", lat:59.44255, lng:24.74956,
+   note:"Der Kanonenturm von 1511 mit bis zu fünf Meter dicken Mauern beherbergt das Estnische Seefahrtsmuseum, 2019 komplett neu eingerichtet. Herzstück ist das Wrack einer mittelalterlichen Hansekogge, das 2015 bei Bauarbeiten unweit des Hafens gefunden wurde. Die Ausstellung spannt den Bogen vom Hansehandel bis zur Dampfschifffahrt. Auf dem Dach Aussichtsterrasse mit Café und Blick über Altstadt und Hafen.", meta:"Pikk 70 · Mai bis Aug täglich, sonst Di bis So · Schwesterhaus Lennusadam separat", url:"https://meremuuseum.ee/paksmargareeta/"},
+  {cat:"des", sub:"Industriequartier neu gedacht", name:"Rotermann-Quartier", lat:59.43871, lng:24.75703,
+   note:"Ehemaliges Fabrikareal der Industriellenfamilie Rotermann zwischen Altstadt, Hafen und Viru-Platz, seit den 2000ern zum Vorzeigeviertel estnischer Gegenwartsarchitektur umgebaut. Auf alte Kalkstein- und Ziegelspeicher wurden markante Aufbauten aus Cortenstahl und Glas gesetzt, unter anderem vom Büro KOKO Arhitektid. Dazwischen Läden, Bäckereien und Restaurants. Am besten einfach durch Gassen und Innenhöfe treiben lassen.", meta:"zwischen Altstadt und Hafen · frei zugänglich · abends schön beleuchtet", url:"https://rotermann.eu"},
+  {cat:"des", sub:"Werfthafen zum Flanieren", name:"Noblessner", lat:59.45190, lng:24.73180,
+   note:"Die 1912 von den Petersburger Industriellen Nobel und Lessner gegründete U-Boot-Werft, der Name verschmilzt beide, ist heute ein Flanierhafen mit Marina. In den Backsteinhallen sitzen das Kai-Kunstzentrum und PROTO, dazu Lokale vom Streetfood bis zum Zweisterne-Restaurant 180 Degrees und Saunen direkt am Wasser. Abends spiegeln sich die Werfthallen im Hafenbecken. Von der Altstadt zu Fuss durch Kalamaja erreichbar.", meta:"Kalamaja-Küste · frei zugänglich · Sonnenuntergang am Pier", url:"https://noblessner.ee"},
+  {cat:"des", sub:"Karps Kalkstein-Monolith", name:"Nationalbibliothek RARA", lat:59.43015, lng:24.73994,
+   note:"Raine Karps monumentaler Kalkstein- und Dolomitbau von 1993 gilt als Hauptwerk der estnischen Postmoderne und wird seit 2022 für über 100 Millionen Euro totalsaniert. Seit Herbst 2025 ist das Haus unter dem neuen Namen RARA teilweise wieder offen, der Vollbetrieb mit allen Lesesälen ist auf Mai 2027 angesetzt. Schon die Festungsfassade und das höhlenartige Treppenhaus lohnen den Abstecher. Vorab online prüfen, welche Bereiche gerade zugänglich sind.", meta:"Tõnismägi 2 · Teilbetrieb bis Mai 2027 · Zugang je nach Bauphase", url:"https://www.rara.ee"},
+  {cat:"des", sub:"Bühne der Singenden Revolution", name:"Lauluväljak", lat:59.44594, lng:24.79989,
+   note:"Die Sängerfestwiese mit ihrer kühnen Bogenbühne von Alar Kotli (1960) fasst beim Laulupidu alle fünf Jahre weit über 100'000 Menschen. Hier sang sich Estland 1988 mit den Massenchören der Singenden Revolution Richtung Unabhängigkeit. Ausserhalb der Grossanlässe ist das Gelände frei zugänglich, vom Feuerturm am Hang öffnet sich ein weiter Blick über Bucht und Stadt. Schön kombinierbar mit dem Küstenspaziergang nach Kadriorg oder Pirita.", meta:"Narva mnt 95 · Gelände frei zugänglich · bei Events Tickets nötig", url:"https://lauluvaljak.ee"},
+  {cat:"des", sub:"Sowjetikone mit Fernsicht", name:"Teletorn", lat:59.47119, lng:24.88744,
+   note:"Der 314 Meter hohe Fernsehturm wurde 1980 zur Segelregatta der Moskauer Olympiade eröffnet und ist eine sowjetische Ingenieursikone. Auf 170 Metern warten Aussichtsplattform mit Glasboden-Fenstern und Restaurant, bei klarem Wetter reicht der Blick bis zur finnischen Küste. 1991 verteidigten Freiwillige hier den Sendebetrieb gegen sowjetische Truppen, eine Ausstellung erinnert daran. Anfahrt mit Bus ab Zentrum, gut kombinierbar mit dem Botanischen Garten nebenan.", meta:"Pirita, Kloostrimetsa tee 58a · täglich ab 10 Uhr · Restaurant reservierbar", url:"https://teletorn.ee"},
+  {cat:"des", sub:"Glaskrone auf der Zellstofffabrik", name:"Fahle maja", lat:59.42526, lng:24.78086,
+   note:"Die Ruine der Zellstofffabrik des Industriellen Emil Fahle aus dem frühen 20. Jahrhundert erhielt 2007 durch KOKO Arhitektid einen gläsernen Wohnaufsatz und wurde zum Wahrzeichen der Stadteinfahrt. Der Kontrast von rohem Kalkstein und schwebendem Glaskubus machte den Umbau zum Vorzeigeprojekt estnischer Umnutzungsarchitektur. Im Erdgeschoss Cafés und Läden, rundherum wächst das neue Fahle-Park-Quartier. Kurzer Stopp auf dem Weg vom oder zum Flughafen.", meta:"Tartu mnt 84a · von aussen jederzeit · beste Sicht von der Strassenseite"},
+  {cat:"des", sub:"Schaufenster estnischen Designs", name:"Estonian Design House", lat:59.43371, lng:24.75127,
+   note:"Verkaufsgalerie der estnischen Designerszene mit Arbeiten von über 100 Gestalterinnen und Gestaltern, von Glas und Keramik über Mode bis zu Möbeln und Schmuck. Der Showroom ist vom früheren Standort am Hafen ins Solaris-Zentrum beim Freiheitsplatz gezogen. Gute Adresse für Mitbringsel abseits der Altstadt-Souvenirs. Wer mehr sehen will, kombiniert mit dem Tallinn Design House im Rotermann-Quartier.", meta:"Solaris-Zentrum, Estonia pst 9 · Mo bis Sa 10 bis 21, So bis 19 · Laden, kein Museum", url:"https://www.estoniandesignhouse.ee"},
+  {cat:"alt", sub:"Gummifabrik als Kreativzentrum", name:"Põhjala tehas", lat:59.45635, lng:24.67468,
+   note:"In der weitläufigen Gummifabrik von 1924, die einst Galoschen für die halbe Sowjetunion produzierte, arbeiten heute Ateliers, Werkstätten, Cafés und der Taproom der Põhjala-Brauerei. Das Kreativzentrum ist die Vorhut der Gentrifizierung auf der rauen Halbinsel Kopli, samt Saunakultur und Festivals im Fabrikhof. Im Sommer Openair-Kino und Märkte, sonst lohnt der Streifzug durch die Hallen. Mit Tram 1 oder 2 Richtung Kopli, danach kurzer Fussweg.", meta:"Kopli, Marati 5 · Gelände täglich, Lokale eher Mi bis So · tagsüber unkompliziert", url:"https://www.pohjalatehas.ee"},
+  {cat:"alt", sub:"Boheme hinter dem Freiheitsplatz", name:"Uus Maailm", lat:59.42433, lng:24.73234,
+   note:"Das Holzhausviertel hinter dem Freiheitsplatz, wörtlich „Neue Welt“, ist Tallinns Boheme-Quartier mit bemalten Fassaden, Gemeinschaftsgärten und kleinen Cafés. Getragen wird der Geist vom Nachbarschaftsverein Uue Maailma Selts, der im Gemeinschaftshaus an der Koidu 82 Kultur und legendäre Strassenfeste organisiert. Kein Sight im klassischen Sinn, sondern ein Viertel zum ziellosen Schlendern zwischen knarrenden Holzhäusern. Am schönsten in der Abendsonne.", meta:"hinter dem Freiheitsplatz · jederzeit · ca. 15 Gehminuten vom Zentrum"},
+  {cat:"alt", sub:"Container, Streetfood, Sowjet-Trödel", name:"DEPOO & Balti Jaama Turg", lat:59.44088, lng:24.73270,
+   note:"Streetfood-Hof aus Schiffscontainern und alten Bahnwaggons direkt neben dem Bahnhof, von Fish and Chips bis Vietnamesisch für 5 bis 12 Euro. Nebenan lockt die 2017 sanierte Markthalle Balti Jaama Turg mit Food Court, Bauernmarkt und einem Obergeschoss voller Sowjet-Trödel, Vinyl und Vintage. Samstags oft Livemusik zwischen den Containern. Perfekter Zwischenstopp zwischen Altstadt und Telliskivi.", meta:"beim Bahnhof Balti Jaam · Markt täglich ca. 9 bis 19 · Flohmarkt im Obergeschoss"},
+  {cat:"alt", sub:"Mural-Rundgang Telliskivi", name:"Street Art Telliskivi", lat:59.43940, lng:24.72990,
+   note:"Die Kreativstadt Telliskivi auf einem alten Fabrikareal ist Tallinns dichteste Openair-Galerie, grossflächige Murals estnischer und internationaler Künstler bedecken die Hallenwände. Guter Start ist der Hof bei DEPOO, von dort im Zickzack durch die Höfe der Loomelinnak, etwa zum grossen Wandbild des Franzosen Izak am Fotografiska-Gebäude an der Telliskivi 60a/8. Die Werke wechseln laufend, es lohnt sich also auch beim zweiten Besuch. Abends kommen Bars und Konzerte im Quartier dazu.", meta:"Telliskivi Loomelinnak · jederzeit frei · 1 bis 2 Stunden schlendern"},
+  {cat:"alt", sub:"Kreativkessel im alten Kraftwerk", name:"Kultuurikatel", lat:59.44428, lng:24.75124,
+   note:"Das Kesselhaus des Stadtkraftwerks von 1913 ist heute der Kreativkessel, ein Kultur- und Eventzentrum mit rohen Industriehallen zwischen Altstadt und Hafen. Andrei Tarkovski drehte 1979 Szenen seines Films „Stalker“ auf dem Kraftwerksgelände, die Atmosphäre ist geblieben. 2026 laufen hier Festivals, Messen und Konzerte vom Coffee Festival bis zur Startup-Konferenz Latitude59. Ohne Event bleibt der Aussenbereich mit Blick auf die brutalistische Ruine der Linnahall nebenan.", meta:"Põhja pst 27a · offen bei Veranstaltungen · Linnahall-Ruine direkt daneben", url:"https://kultuurikatel.ee"},
+{cat:"kayak", sub:"Kajak- und SUP-Verleih am Pirita-Fluss", name:"Pirita Paadilaenutus", lat:59.46542, lng:24.83385,
+ note:"Verleihhäuschen am Ufer direkt nördlich der Pirita-Brücke mit Kajaks für rund 15 Euro pro Stunde, dazu Kanus, Ruderboote und SUPs, Schwimmweste inklusive. Flussaufwärts paddelt man in wenigen Minuten aus dem Stadttrubel ins bewaldete Urstromtal des Pirita-Flusses, ein geschütztes Naturgebiet mit steilen Sandufern. Kaum Strömung, darum auch für Anfänger und Familien gut machbar. Gleich daneben steht ein Selbstbedienungs-SUP-Automat von Suppama.",
+ meta:"Kloostri tee 6a, Pirita · ca. Mai bis Sep, bei gutem Wetter täglich bis abends", url:"https://www.facebook.com/piritapaadilaenutus/"},
+{cat:"kayak", sub:"Geführte Meereskajak-Tour zur Insel Aegna", name:"Aegna-Kajaktour ab Rohuneeme", lat:59.55869, lng:24.79334,
+ note:"Reimann Retked, der grösste Seekajak-Anbieter Estlands, startet seine Aegna-Tagestouren am Hafen Rohuneeme an der Spitze der Viimsi-Halbinsel. Nach der Einweisung paddelt man rund 3 Kilometer offenes Wasser zur Insel, unterwegs liegt das Inselchen Kräsuli mit Robben und Seevögeln. Auf Aegna gibt es Badepause und meist ein draussen zubereitetes Essen, Vorerfahrung ist nicht nötig. Bei auflandigem Wind kann die Überfahrt kabbelig werden, Termine vorab buchen.",
+ meta:"Start Hafen Rohuneeme, Viimsi · Sommersaison auf Anfrage · Buchung nötig", url:"https://retked.ee/en/trips/sea-kayaking-trips/aegna-island-an-adventure-in-tallinn/"},
+{cat:"kayak", sub:"Küstenpaddeln am Vogelschutzgebiet", name:"Paljassaare-Halbinsel", lat:59.47578, lng:24.70210,
+ note:"Die doppelzüngige Halbinsel nordwestlich des Zentrums ist Natura-2000-Vogelschutzgebiet mit über 200 nachgewiesenen Arten, dazu wilde Wiesen und alte Sowjetbunker. Mit Kajak oder SUP erreicht man die Küste am einfachsten vom Stroomi-Strand aus, eine ruhige Halbtagesrunde entlang Schilfbuchten und Steinstränden. Zur Brutzeit von April bis Juli Abstand zu den Schilfzonen halten. Östlich der Halbinsel verläuft die stark befahrene Schifffahrtsrinne zum Tallinner Hafen, und Nordwind baut hier schnell Welle auf.",
+ meta:"Einstieg z. B. Stroomi-Strand · Mai bis Okt · kein Verleih vor Ort"},
+{cat:"kayak", sub:"SUP-Station am Stadtstrand", name:"Stroomi Surfiklubi", lat:59.44251, lng:24.68462,
+ note:"Surfclub am Stroomi-Strand in Pelgulinn mit SUP-Verleih, Kursen, SUP-Yoga und geführten Touren. Die flache, sandige Bucht ist geschützter als die offene Tallinner Bucht und darum ideal für erste Paddelversuche, mit Blick auf die Altstadt-Silhouette. Von hier lässt sich die Runde zur Paljassaare-Halbinsel starten. An warmen Sommerabenden ist der Strand voll, morgens hat man das Wasser fast für sich.",
+ meta:"Stroomi-Strand, Pelguranna 58 · Sommersaison · auch Kite-Kurse", url:"https://stroomisurf.ee/"},
+{cat:"kayak", sub:"Grosses Paddel- und Ausflugsziel", name:"Naissaar", lat:59.55730, lng:24.55141,
+ note:"Die 18 Quadratkilometer grosse Waldinsel rund 10 Kilometer vor der Küste war Sperrgebiet der Sowjetarmee, heute Naturpark mit Sandstränden, Minenfabrik-Ruinen und Schmalspurbahn-Relikten. Mit dem Seekajak ist die Überfahrt ab Kakumäe oder Rohuneeme eine ernsthafte Offenwasser-Etappe, nur mit Erfahrung oder Guide, Reimann Retked bietet mehrtägige geführte Touren an. Entspannter geht es mit dem Kajak auf dem Ausflugsschiff, um vor Ort die Küste abzupaddeln. Wetterfenster genau prüfen, bei Westwind steht schwere See.",
+ meta:"Hafen Lõunaküla, Naissaar · Sommer · nur mit Erfahrung oder Guide", url:"https://retked.ee/en/trips/sea-kayaking-trips/"},
+{cat:"second", sub:"Antik-Etage mit Sowjet-Memorabilien", name:"Balti Jaama Turg, 2. Etage", lat:59.44122, lng:24.73509,
+ note:"Im Obergeschoss der modernen Markthalle drängen sich Antikstände und Vintage-Läden wie Sveta Vintage und Fankadelik. Sowjet-Abzeichen, Uniformen, Keramik, Vinyl, altes Werkzeug und estnisches Design, teils fast museal aufgereiht. Preise variieren stark von Stand zu Stand, Vergleichen und freundliches Handeln lohnt sich. Unten im Markt danach Streetfood und frische Ware.",
+ meta:"Kopli 1, 2. OG der Markthalle · täglich geöffnet", url:"https://en.astri.ee/bjt/"},
+{cat:"second", sub:"Riesiges Secondhand-Lager in Kopli", name:"Paavli Kaltsukas", lat:59.44800, lng:24.70317,
+ note:"Der Klassiker unter Tallinns „kaltsukad“, ein zweistöckiges Lager voller Kleider, Schuhe, Bücher, Geschirr und Krimskrams zu sehr tiefen Preisen. Die Ware wird laufend nachgefüllt, wer regelmässig vorbeischaut, findet die besten Stücke. Vom Zentrum mit Bus oder Tram Richtung Kopli in rund 10 Minuten erreichbar, gut mit Paljassaare oder dem Stroomi-Strand kombinierbar. Sonntags geschlossen.",
+ meta:"Paavli 6, Kopli · Mo bis Fr 10 bis 19, Sa 10 bis 18 Uhr", url:"https://www.facebook.com/paavlikaltsukas/"},
+{cat:"second", sub:"Kuratiertes Vintage der Humana-Kette", name:"Humana Vintage", lat:59.43290, lng:24.76419,
+ note:"Die Vintage-Filiale der Humana-Kette sortiert die besten Stücke aus den Sammelmengen heraus, von 70er-Jahre-Hemden bis zu 90er-Sportjacken. Übersichtlicher und kuratierter als die klassischen kaltsukad, dafür etwas teurer. Es gibt regelmässige Rabatttage, gegen Ende des Warenzyklus sinken die Preise. Rund 10 Gehminuten vom Viru-Platz an der Tartu maantee.",
+ meta:"Tartu mnt 29 · Mo bis Fr 9 bis 19, Sa und So 10 bis 17 Uhr", url:"https://humanae.ee/en/shops/"},
+{cat:"second", sub:"Zentralste Filiale der Reuse-Kette", name:"Uuskasutuskeskus Tatari", lat:59.42580, lng:24.74504,
+ note:"Das gemeinnützige Uuskasutuskeskus bringt seit 2004 Gebrauchtes zurück in den Umlauf und betreibt landesweit Läden, dieser ist der zentralste in Tallinn. Geschirr, Bücher, Kleider, Möbel und Kurioses zu Preisen, die eher Spende als Kauf sind. Gute Adresse für ein unkitschiges Souvenir, estnische Keramik taucht regelmässig auf. Die Erlöse fliessen in Wiederverwendungs- und Sozialprojekte.",
+ meta:"Tatari 64, Kesklinn · Mo bis Fr 10 bis 18, Sa 10 bis 16 Uhr", url:"https://uuskasutus.ee/en/"},
+{cat:"second", sub:"Charity-Brocki im Bahnhofsmarkt", name:"Sõbralt Sõbrale Balti Jaam", lat:59.44140, lng:24.73440,
+ note:"Filiale der Charity-Kette Sõbralt Sõbrale, auf Deutsch „von Freund zu Freund“, im Komplex des Balti-Jaama-Markts. Kleider, Haushaltswaren, Bücher und Möbel, die Erlöse gehen an soziale Projekte der Trägerstiftung. Preislich zwischen Kilomarkt und Vintage-Boutique, dafür ordentlich sortiert. Lässt sich direkt mit der Antik-Etage im selben Gebäude verbinden.",
+ meta:"Kopli 1, im Balti Jaama Turg · Mo bis Sa 10 bis 19 Uhr", url:"https://sobraltsobrale.ee/en/"},
+{cat:"second", sub:"Samstags-Flohmarkt im Kreativquartier", name:"Telliskivi Kirbuturg", lat:59.43893, lng:24.72873,
+ note:"Jeden Samstag verwandelt sich ein Hof des Kreativquartiers Telliskivi in einen Flohmarkt mit Privatverkäufern, Vintage-Kleidern, Platten und Trödel, bei schlechtem Wetter zieht er in eine Halle um. Früh kommen lohnt sich, gegen Mittag ist das Beste weg. Im Quartier gibt es zusätzlich den permanenten Selbstbedienungs-Secondhand „Telliskivi Kirbukas“ mit über 100 Verkaufsboxen. Kombinierbar mit Cafés, Fotografiska und dem Balti-Jaama-Markt nebenan.",
+ meta:"Telliskivi Loomelinnak · samstags ca. 10 bis 15 Uhr", url:"https://telliskivi.cc/en/"},
+{cat:"bot", sub:"Botanischer Garten mit Palmenhaus", name:"Tallinna Botaanikaaed", lat:59.47051, lng:24.87823,
+ note:"Estlands grösster botanischer Garten liegt in einer Flussschleife des Pirita, mit Palmenhaus, Sukkulenten- und Tropengewächshäusern, Rosengarten, Alpinum und weitläufigem Arboretum. Im Sommer ist das Freigelände von morgens bis abends offen, die Gewächshäuser ab 11 Uhr. Ende Februar lockt jeweils die grosse Orchideenschau ins Palmenhaus. Direkt daneben steht der Tallinner Fernsehturm, beides zusammen füllt einen Halbtag.",
+ meta:"Kloostrimetsa tee 52, Pirita · täglich, Gewächshäuser im Sommer 11 bis 19 Uhr", url:"https://botaanikaaed.ee/en/"},
+{cat:"bot", sub:"Barocker Blumengarten am Schloss", name:"Kadriorg-Blumengarten", lat:59.43880, lng:24.79210,
+ note:"Hinter dem barocken Kadriorg-Schloss, das Peter der Grosse ab 1718 für Katharina I. bauen liess, liegt der streng geometrische Blumengarten mit Fontänen, Heckenparterre und wechselnder Sommerbepflanzung. Der Zugang ist frei, am üppigsten blüht es von Juni bis September. Der umgebende Park mischt Barockachsen mit englischem Landschaftsgarten und altem Baumbestand. Schlossmuseum und Kunstmuseum KUMU liegen in Gehdistanz.",
+ meta:"Hinter dem Kadriorg-Schloss · frei zugänglich · Blüte Juni bis Sep", url:"https://kadriorupark.ee/"},
+{cat:"bot", sub:"Japanischer Garten im Kadriorg-Park", name:"Jaapani aed", lat:59.44210, lng:24.79801,
+ note:"Der 2011 eröffnete Garten des Kyotoer Gestalters Masao Sone nutzt den Nordosthang des Parks mit Teich, Wasserfall, Steinsetzungen und geschwungenen Wegen. Statt Klischee-Deko wurden Pflanzen gewählt, die das estnische Klima aushalten, darunter die grösste Rhododendren-Sammlung des Landes. Zur Kirsch- und Rhododendronblüte im Mai und Juni am eindrücklichsten. Ganzjährig frei zugänglich und deutlich ruhiger als die Schlossumgebung.",
+ meta:"Kadriorg-Park, Nordostteil · ganzjährig frei zugänglich", url:"https://kadriorupark.ee/"},
+{cat:"bot", sub:"Klosterruine mit Sommerfestival", name:"Pirita klooster", lat:59.46651, lng:24.83590,
+ note:"Die Ruine des 1436 geweihten Birgittenklosters war einst das grösste Kloster Alt-Livlands und wurde 1577 im Livländischen Krieg zerstört. Erhalten sind die monumentale Kalkstein-Westfassade und die Grundmauern des Klosterareals, ein stimmungsvoller Ort zwischen Kiefern nahe der Pirita-Mündung. Jeden August bespielt das Birgitta-Festival die Ruine mit Oper und Musiktheater unter freiem Himmel. Nebenan lebt heute wieder ein kleiner Birgitten-Konvent.",
+ meta:"Kloostri tee 9, Pirita · täglich geöffnet, kleiner Eintritt", url:"https://piritaklooster.ee/"},
+{cat:"bot", sub:"Bestäuber-Korridor quer durch die Stadt", name:"Putukaväil", lat:59.44368, lng:24.69762,
+ note:"Der „Insekten-Boulevard“ ist ein rund 14 Kilometer langer Grünkorridor auf ehemaligen Bahn- und Stromleitungstrassen, von Põhja-Tallinn bis Hiiu. Wildblumenwiesen statt Zierrasen, dazwischen Fuss- und Velowege, Spielplätze und insektenfreundliche Beleuchtung, nachgewiesen sind über 40 Tagfalter- und 20 Hummelarten. Vorzeigeprojekt der Grünen Hauptstadt Europas 2023, am besten per Velo zu erkunden. Der Marker liegt am nördlichen Abschnitt in Pelgulinn.",
+ meta:"Pelgulinn bis Hiiu, ca. 14 km · ganzjährig frei", url:"https://www.tallinn.ee/en/news/ristiku-kolde-puiestee-section-pollinator-highway-now-open-visitors"},
+];
+
+const map = L.map('map', {zoomControl:true}).setView([59.4400, 24.7500], 13);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  attribution:'&copy; OpenStreetMap &copy; CARTO', maxZoom:19
+}).addTo(map);
+
+const markers = [];
+PLACES.forEach(p => {
+  const icon = L.divIcon({
+    className:'',
+    html:`<div class="pin ${p.cat}">${CATS[p.cat].emoji}</div>`,
+    iconSize:[38,38], iconAnchor:[19,36]
+  });
+  const m = L.marker([p.lat, p.lng], {icon}).addTo(map);
+  m.on('click', () => openSheet(p));
+  m._cat = p.cat;
+  markers.push(m);
+});
+
+// ---------- Bottom Sheet ----------
+const sheet = document.getElementById('sheet');
+function openSheet(p){
+  document.getElementById('sheetTag').textContent = CATS[p.cat].emoji + ' ' + CATS[p.cat].label;
+  document.getElementById('sheetTag').className = 'tag ' + p.cat;
+  document.getElementById('sheetRoute').style.display = '';
+  const sub = document.getElementById('sheetSub');
+  sub.textContent = (p.sub || '') + (p.price ? ' · ' + p.price : '');
+  sub.style.display = (p.sub || p.price) ? '' : 'none';
+  document.getElementById('sheetTitle').textContent = p.name;
+  document.getElementById('sheetNote').textContent = p.note;
+  document.getElementById('sheetMeta').textContent = p.meta || '';
+  document.getElementById('sheetRoute').href =
+    'https://www.google.com/maps/dir/?api=1&destination=' + p.lat + ',' + p.lng;
+  const web = document.getElementById('sheetWeb');
+  if(p.url){ web.href = p.url; web.style.display = ''; }
+  else { web.style.display = 'none'; }
+  const del = document.getElementById('sheetDel');
+  if(p.cat === 'own'){
+    del.style.display = '';
+    del.onclick = () => removeOwnPin(p);
+  } else {
+    del.style.display = 'none';
+  }
+  sheet.classList.add('open');
+  map.panTo([p.lat, p.lng], {animate:true});
+}
+map.on('click', () => sheet.classList.remove('open'));
+
+// Swipe nach unten schliesst das Sheet
+let startY = null;
+sheet.addEventListener('touchstart', e => { startY = e.touches[0].clientY; }, {passive:true});
+sheet.addEventListener('touchmove', e => {
+  if(startY !== null && e.touches[0].clientY - startY > 60){
+    sheet.classList.remove('open'); startY = null;
+  }
+}, {passive:true});
+
+// ---------- Filter ----------
+const state = {};
+Object.keys(CATS).forEach(k => state[k] = true);
+const allOn = () => Object.keys(CATS).every(k => state[k]);
+function applyFilter(){
+  markers.forEach(m => {
+    if(m._cat === 'own') return; // eigene Pins sind immer sichtbar
+    if(state[m._cat]) m.addTo(map); else map.removeLayer(m);
+  });
+  document.querySelectorAll('.chip').forEach(c => {
+    const cat = c.dataset.cat;
+    if(cat === 'all'){
+      c.classList.toggle('off', !allOn());
+    } else {
+      c.classList.toggle('off', !state[cat]);
+    }
+  });
+}
+document.getElementById('chips').addEventListener('click', e => {
+  const chip = e.target.closest('.chip');
+  if(!chip) return;
+  const cat = chip.dataset.cat;
+  if(cat === 'all'){
+    Object.keys(CATS).forEach(k => state[k] = true);
+  } else {
+    // Wenn aktuell alle an sind: nur diese Kategorie zeigen
+    if(allOn()){
+      Object.keys(CATS).forEach(k => state[k] = false);
+      state[cat] = true;
+    } else {
+      state[cat] = !state[cat];
+      if(Object.keys(CATS).every(k => !state[k])){
+        Object.keys(CATS).forEach(k => state[k] = true);
+      }
+    }
+  }
+  applyFilter();
+  sheet.classList.remove('open');
+});
+applyFilter();
+
+// ---------- Eigene Pins (nur auf diesem Gerät, localStorage) ----------
+// Long-Press (mobil) bzw. Rechtsklick (Desktop) auf die Karte legt einen Pin an.
+const OWN_KEY = 'tallinnOwnPins';
+let ownPins = [];
+try { ownPins = JSON.parse(localStorage.getItem(OWN_KEY) || '[]'); } catch(e){ ownPins = []; }
+function saveOwnPins(){ localStorage.setItem(OWN_KEY, JSON.stringify(ownPins)); }
+
+function addOwnMarker(p){
+  const icon = L.divIcon({
+    className:'',
+    html:`<div class="pin own">${CATS.own.emoji}</div>`,
+    iconSize:[38,38], iconAnchor:[19,36]
+  });
+  const m = L.marker([p.lat, p.lng], {icon}).addTo(map);
+  m.on('click', () => openSheet(p));
+  m._cat = 'own';
+  m._p = p;
+  markers.push(m);
+}
+ownPins.forEach(addOwnMarker);
+
+function removeOwnPin(p){
+  if(!confirm('Diesen eigenen Pin löschen?')) return;
+  ownPins = ownPins.filter(x => x !== p);
+  saveOwnPins();
+  const i = markers.findIndex(m => m._p === p);
+  if(i > -1){ map.removeLayer(markers[i]); markers.splice(i, 1); }
+  sheet.classList.remove('open');
+}
+
+map.on('contextmenu', e => {
+  const name = prompt('Neuer eigener Pin - Name:');
+  if(!name) return;
+  const note = prompt('Notiz (optional):') || '';
+  const p = {
+    cat:'own', name:name.trim(), note:note.trim(),
+    meta:'Eigener Pin · nur auf diesem Gerät gespeichert',
+    lat:+e.latlng.lat.toFixed(6), lng:+e.latlng.lng.toFixed(6)
+  };
+  ownPins.push(p); saveOwnPins(); addOwnMarker(p); openSheet(p);
+});
+
+// ---------- Schiffe zu den Inseln (Aegna, Naissaar) ----------
+// Linienverläufe vereinfacht, Stützpunkte an den Häfen
+const FERRIES = [
+{name:"Aegna-Fähre (Vegtind)", sub:"Schnellkatamaran zur Stadtinsel", color:"#1565c0",
+   note:"Der Schnellkatamaran Vegtind verbindet Tallinn in 20 bis 30 Minuten mit der bewaldeten Stadtinsel Aegna, mit Platz für 100 Personen und 30 Velos. Abfahrt am Linnahalli-Kai (Patareisadam) direkt nördlich der Linnahall. Mo bis Do zwei, Fr bis So drei Rundfahrten pro Tag, hin und zurück zahlen Erwachsene rund 8 Euro. An schönen Sommertagen früh da sein oder online buchen, die Plätze sind schnell weg.",
+   meta:"Linnahalli-Kai - Aegna · ca. Mai bis Sep · retour ca. 8 €",
+   url:"https://sunlines.ee/en/schedule-and-prices/aegna-line/",
+   segs:[[[59.44580,24.75000],[59.49000,24.74800],[59.54000,24.75000],[59.57500,24.75300]]]},
+  {name:"Naissaar-Schiff (Sunlines)", sub:"Passagierschiff zur Militär- und Naturinsel", color:"#00838f",
+   note:"Die Reederei Sunlines verbindet Tallinn im Sommer mit der grossen Insel Naissaar, die Überfahrt dauert rund 1 bis 1,5 Stunden. Abfahrt ebenfalls am Linnahalli-Hafen am Kalamaja-Ufer. Auf der Insel warten Sandstrände, Sowjet-Militärruinen, die alte Minenfabrik und eine Schmalspurbahn, für die Runde braucht es einen ganzen Tag. Die Plätze sind begrenzt, vorab online buchen.",
+   meta:"Linnahalli-Hafen - Naissaar, Hafen Lõunaküla · Mai bis Sep · Buchung über Sunlines",
+   url:"https://sunlines.ee/en/schedule-and-prices/naissaare-line/",
+   segs:[[[59.44580,24.75000],[59.47500,24.72800],[59.48700,24.69000],[59.51500,24.62000],[59.54000,24.57000]]]}
+];
+FERRIES.forEach(t => {
+  L.polyline(t.segs, {color:'#fff', weight:8, opacity:.75, interactive:false}).addTo(map);
+  const line = L.polyline(t.segs, {color:t.color, weight:4, opacity:.95, dashArray:'1 8',
+    bubblingMouseEvents:false}).addTo(map); // sonst schliesst der map-click-Handler das Sheet sofort
+  const flat = t.segs.flat();
+  const mid = flat[Math.floor(flat.length / 2)];
+  line.on('click', () => openSheet({cat:'boat', sub:t.sub, name:t.name, note:t.note, meta:t.meta, url:t.url, lat:mid[0], lng:mid[1]}));
+});
+
+// ---------- Eigener Standort ----------
+const locateBtn = document.getElementById('locateBtn');
+let watchId = null, meMarker = null, meCircle = null, firstFix = true;
+
+const meIcon = L.divIcon({
+  className:'',
+  html:'<div class="me-rose"><div class="me-beam"></div><div class="me-dot me-pulse"></div></div>',
+  iconSize:[48,48], iconAnchor:[24,24]
+});
+
+// Blickrichtung: Kompass (deviceorientation) mit GPS-Kurs als Fallback
+let meHeading = null, compassStarted = false;
+let beamDeg = null; // kontinuierlicher Winkel (ohne Modulo), damit 359°→1° nicht rückwärts dreht
+function setBeam(deg){
+  if(!meMarker) return;
+  const el = meMarker.getElement() && meMarker.getElement().querySelector('.me-beam');
+  if(el){ el.style.display = 'block'; el.style.transform = 'rotate(' + deg + 'deg)'; }
+}
+function smoothBeam(target){
+  if(beamDeg === null){ beamDeg = target; setBeam(beamDeg); return; }
+  // kürzeste Winkeldifferenz, Totzone gegen Sensor-Zittern, sanft nachziehen
+  const d = ((target - (beamDeg % 360) + 540) % 360) - 180;
+  if(Math.abs(d) < 2) return;
+  beamDeg += d * 0.2;
+  setBeam(beamDeg);
+}
+function onOrient(e){
+  let h = null;
+  if(typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading; // iOS
+  else if(e.absolute && typeof e.alpha === 'number') h = 360 - e.alpha;      // Android
+  if(h !== null && !isNaN(h)){ meHeading = h; smoothBeam(h); }
+}
+function startCompass(){
+  if(compassStarted) return;
+  compassStarted = true;
+  if(typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission){
+    // iOS verlangt eine Nutzer-Geste; Aufruf kommt aus dem Button-Klick
+    DeviceOrientationEvent.requestPermission()
+      .then(s => { if(s === 'granted') window.addEventListener('deviceorientation', onOrient); })
+      .catch(() => {});
+  } else {
+    window.addEventListener('deviceorientationabsolute', onOrient);
+    window.addEventListener('deviceorientation', onOrient);
+  }
+}
+
+function onFix(pos){
+  const ll = [pos.coords.latitude, pos.coords.longitude];
+  if(!meMarker){
+    meMarker = L.marker(ll, {icon:meIcon, zIndexOffset:1000, interactive:false}).addTo(map);
+    if(meHeading !== null) setBeam(meHeading);
+    meCircle = L.circle(ll, {
+      radius:pos.coords.accuracy,
+      color:'#1a73e8', weight:1, opacity:.4,
+      fillColor:'#1a73e8', fillOpacity:.1, interactive:false
+    }).addTo(map);
+  } else {
+    meMarker.setLatLng(ll);
+    meCircle.setLatLng(ll).setRadius(pos.coords.accuracy);
+  }
+  // Ohne Kompass-Daten: Bewegungsrichtung aus dem GPS übernehmen
+  if(meHeading === null && typeof pos.coords.heading === 'number' &&
+     !isNaN(pos.coords.heading) && pos.coords.speed > 0.5){
+    smoothBeam(pos.coords.heading);
+  }
+  if(firstFix){
+    map.setView(ll, Math.max(map.getZoom(), 14), {animate:true});
+    firstFix = false;
+  }
+}
+
+function onErr(err){
+  stopLocate();
+  alert('Standort nicht verfügbar. Bitte Ortungsdienste erlauben (funktioniert nur über HTTPS).');
+}
+
+function startLocate(){
+  if(!('geolocation' in navigator)){ alert('Dieses Gerät unterstützt keine Ortung.'); return; }
+  firstFix = true;
+  watchId = navigator.geolocation.watchPosition(onFix, onErr, {
+    enableHighAccuracy:true, maximumAge:10000, timeout:15000
+  });
+  locateBtn.classList.add('active');
+}
+
+function stopLocate(){
+  if(watchId !== null){ navigator.geolocation.clearWatch(watchId); watchId = null; }
+  if(meMarker){ map.removeLayer(meMarker); meMarker = null; }
+  if(meCircle){ map.removeLayer(meCircle); meCircle = null; }
+  locateBtn.classList.remove('active');
+}
+
+locateBtn.addEventListener('click', () => {
+  startCompass(); // Nutzer-Geste, nötig für die iOS-Kompass-Erlaubnis
+  if(watchId !== null){
+    if(meMarker) map.setView(meMarker.getLatLng(), Math.max(map.getZoom(), 15), {animate:true});
+    else stopLocate();
+  } else {
+    startLocate();
+  }
+});
+locateBtn.addEventListener('dblclick', stopLocate);
+
+// Beim Laden automatisch versuchen (Browser fragt nach Erlaubnis)
+startLocate();
+
+// Kompass so früh wie möglich: ohne Permission-API (Android/Desktop) sofort,
+// mit Permission-API (iOS) beim ERSTEN Tippen irgendwo auf der Seite
+if(typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission){
+  document.addEventListener('click', startCompass, {once:true});
+  document.addEventListener('touchend', startCompass, {once:true});
+} else {
+  startCompass();
+}
+</script>
+</body>
+</html>
